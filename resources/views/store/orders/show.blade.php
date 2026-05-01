@@ -37,22 +37,15 @@
                         </div>
                         <p class="mt-3 text-slate-600">{{ $order->returnRequest->reason }}</p>
                         <div class="mt-3 space-y-2 text-slate-600">
-                            <p>Pickup agent: {{ $order->returnRequest->assignedDeliveryAgent?->name ?? 'Pending assignment' }}</p>
-                            @if ($order->returnRequest->status === 'delivered_to_warehouse' && $order->payment_status === 'refunded')
-                                <p class="font-semibold text-emerald-700">The returned items reached the warehouse and your refund has been completed.</p>
-                            @elseif ($order->returnRequest->status === 'delivered_to_warehouse')
-                                <p class="font-semibold text-slate-700">The returned items reached the warehouse. No paid amount needed to be refunded for this order.</p>
-                            @endif
+                            <p>Assigned pickup agent: {{ $order->returnRequest->assignedDeliveryAgent?->name ?? 'Pending assignment' }}</p>
+                            <p>Picked up by: {{ $order->returnRequest->pickupAgent?->name ?? 'Not picked up yet' }}</p>
+                            <p>Refund status: {{ str_replace('_', ' ', $order->returnRequest->refund_status ?? 'pending') }}</p>
+                            <p>Refund processed by: {{ $order->returnRequest->refundProcessor?->name ?? 'Pending' }}</p>
+                            <p>Return availability: {{ $order->returnRequest->is_active ? 'Active' : 'Disabled by warehouse' }}</p>
                         </div>
                     </div>
                 @endif
 
-                @if ($order->payment_status === 'pending')
-                    <form method="POST" action="{{ route('orders.payment', $order->id) }}" class="mt-6">
-                        @csrf
-                        <button class="w-full rounded-full bg-slate-900 px-5 py-3 font-semibold text-white">Mark payment paid</button>
-                    </form>
-                @endif
                 @if ($order->status === 'delivered' && ! $order->returnRequest)
                     <form method="POST" action="{{ route('orders.return', $order->id) }}" class="mt-4 space-y-3">
                         @csrf
@@ -62,5 +55,12 @@
                 @endif
             </div>
         </div>
+
+        @if ($order->returnRequest?->chat)
+            <div class="mx-auto mt-8 max-w-7xl px-4 sm:px-6 lg:px-8">
+                @php($return = $order->returnRequest)
+                @include('returns.partials.chat')
+            </div>
+        @endif
     </div>
 </x-app-layout>

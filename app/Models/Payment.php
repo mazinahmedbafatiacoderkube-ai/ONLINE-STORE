@@ -31,6 +31,10 @@ class Payment extends Model
 
     public function markAsPaid(): void
     {
+        if (! auth()->user()?->isAdmin()) {
+            throw new \RuntimeException('Only the owner/admin can update payment manually.');
+        }
+
         $this->status = 'paid';
         $this->save();
 

@@ -18,6 +18,7 @@
                             </div>
                             <p class="mt-2 text-sm text-slate-500">{{ $return->order?->customer?->name }}</p>
                             <p class="text-sm text-slate-500">{{ $return->assignedDeliveryAgent?->name ? 'Pickup agent: '.$return->assignedDeliveryAgent->name : 'No pickup agent assigned yet' }}</p>
+                            <p class="text-sm text-slate-500">Refund: {{ str_replace('_', ' ', $return->refund_status ?? 'pending') }}</p>
                         </div>
                         <p class="text-sm text-slate-500">{{ $return->created_at?->diffForHumans() }}</p>
                     </div>

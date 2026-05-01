@@ -95,4 +95,29 @@ class User extends Authenticatable
     {
         return $this->hasMany(ReturnRequest::class, 'assigned_delivery_agent_id');
     }
+
+    public function pickedUpReturns(): HasMany
+    {
+        return $this->hasMany(ReturnRequest::class, 'return_pickup_agent_id');
+    }
+
+    public function refundProcessedReturns(): HasMany
+    {
+        return $this->hasMany(ReturnRequest::class, 'refund_processed_by');
+    }
+
+    public function receivedNotifications(): HasMany
+    {
+        return $this->hasMany(Notification::class);
+    }
+
+    public function sentNotifications(): HasMany
+    {
+        return $this->hasMany(Notification::class, 'from_user_id');
+    }
+
+    public function chatMessages(): HasMany
+    {
+        return $this->hasMany(ChatMessage::class, 'sender_id');
+    }
 }

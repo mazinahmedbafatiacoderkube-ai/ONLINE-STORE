@@ -6,8 +6,10 @@ use App\Http\Controllers\Web\CartController;
 use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\DeliveryController;
 use App\Http\Controllers\Web\HomeController;
+use App\Http\Controllers\Web\NotificationController;
 use App\Http\Controllers\Web\OrderController;
 use App\Http\Controllers\Web\ProductController;
+use App\Http\Controllers\Web\ReturnChatController;
 use App\Http\Controllers\Web\ShippingController;
 use App\Http\Controllers\Web\WarehouseController;
 use Illuminate\Support\Facades\Route;
@@ -20,6 +22,14 @@ Route::get('/search', [ProductController::class, 'search'])->name('products.sear
 
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    Route::prefix('notifications')->name('notifications.')->group(function () {
+        Route::get('/', [NotificationController::class, 'index'])->name('index');
+        Route::post('/mark-all-read', [NotificationController::class, 'markAllAsRead'])->name('mark-all-read');
+        Route::post('/{notification}/read', [NotificationController::class, 'markAsRead'])->name('read');
+    });
+
+    Route::post('/returns/{return}/chat', [ReturnChatController::class, 'store'])->name('returns.chat.store');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -38,7 +48,6 @@ Route::middleware('auth')->group(function () {
             Route::get('/', [OrderController::class, 'index'])->name('index');
             Route::get('/{id}', [OrderController::class, 'show'])->name('show');
             Route::post('/store', [OrderController::class, 'store'])->name('store');
-            Route::post('/{orderId}/payment', [OrderController::class, 'processPayment'])->name('payment');
             Route::post('/{orderId}/return', [OrderController::class, 'requestReturn'])->name('return');
         });
 
@@ -80,12 +89,14 @@ Route::middleware('auth')->group(function () {
         Route::get('/orders/confirmed', [WarehouseController::class, 'confirmedOrders'])->name('orders.confirmed');
         Route::put('/orders/{orderId}/confirm', [WarehouseController::class, 'confirmOrder'])->name('orders.confirm');
         Route::put('/orders/{orderId}/pack', [WarehouseController::class, 'packOrder'])->name('orders.pack');
+        Route::put('/orders/{orderId}/undo-pack', [WarehouseController::class, 'undoPackOrder'])->name('orders.undo-pack');
         Route::put('/orders/{orderId}/assign-agent', [WarehouseController::class, 'assignDeliveryAgent'])->name('orders.assign-agent');
         Route::get('/orders/{id}', [WarehouseController::class, 'orderDetails'])->name('orders.details');
         Route::get('/returns', [WarehouseController::class, 'returns'])->name('returns');
         Route::get('/returns/{id}', [WarehouseController::class, 'returnDetails'])->name('returns.details');
         Route::put('/returns/{id}/assign-agent', [WarehouseController::class, 'assignReturnAgent'])->name('returns.assign-agent');
         Route::put('/returns/{id}/reject', [WarehouseController::class, 'rejectReturn'])->name('returns.reject');
+        Route::put('/returns/{id}/toggle-active', [WarehouseController::class, 'toggleReturnActive'])->name('returns.toggle-active');
     });
 
     Route::middleware('role:shipping_manager,admin')->prefix('shipping')->name('shipping.')->group(function () {
@@ -118,6 +129,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/returns/{id}', [DeliveryController::class, 'returnDetails'])->name('returns.details');
         Route::put('/returns/{id}/picked-up', [DeliveryController::class, 'markReturnPickedUp'])->name('returns.picked-up');
         Route::put('/returns/{id}/delivered-to-warehouse', [DeliveryController::class, 'markReturnDeliveredToWarehouse'])->name('returns.delivered-to-warehouse');
+        Route::put('/returns/{id}/complete-refund', [DeliveryController::class, 'completeRefund'])->name('returns.complete-refund');
     });
 });
 

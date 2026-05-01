@@ -35,7 +35,7 @@ Route::middleware(['web', 'auth'])->group(function () {
     Route::put('/orders/{id}/status', [OrderController::class, 'updateStatus'])->middleware('role:warehouse_manager,shipping_manager,admin');
 
     Route::get('/payments/{orderId}', [PaymentController::class, 'index']);
-    Route::post('/payments', [PaymentController::class, 'store'])->middleware('role:user');
+    Route::post('/payments', [PaymentController::class, 'store'])->middleware('admin');
 
     Route::get('/shipments/{id}', [ShipmentController::class, 'index']);
     Route::post('/shipments', [ShipmentController::class, 'store'])->middleware('role:shipping_manager,admin');

@@ -22,6 +22,7 @@
                     <h3 class="text-lg font-semibold text-slate-900">Pickup Progress</h3>
                     <div class="mt-4 space-y-3 text-sm text-slate-600">
                         <p>Assigned agent: {{ $return->assignedDeliveryAgent?->name ?? 'Not assigned' }}</p>
+                        <p>Picked up by: {{ $return->pickupAgent?->name ?? 'Pending' }}</p>
                         <p>Pickup assigned: {{ $return->pickup_assigned_at?->format('d M Y h:i A') ?? 'Pending' }}</p>
                         <p>Picked up: {{ $return->picked_up_at?->format('d M Y h:i A') ?? 'Pending' }}</p>
                         <p>Delivered to warehouse: {{ $return->delivered_to_warehouse_at?->format('d M Y h:i A') ?? 'Pending' }}</p>
@@ -33,12 +34,14 @@
                     <div class="mt-4 space-y-3 text-sm text-slate-600">
                         <p>Payment status: {{ str_replace('_', ' ', $return->order?->payment_status ?? 'pending') }}</p>
                         <p>Refund timestamp: {{ $return->refunded_at?->format('d M Y h:i A') ?? 'Pending' }}</p>
-                        <p class="text-slate-500">Warehouse management assigns the pickup agent. Refunds sync automatically once the return is delivered back to the warehouse.</p>
+                        <p>Refund status: {{ str_replace('_', ' ', $return->refund_status ?? 'pending') }}</p>
+                        <p>Refund processed by: {{ $return->refundProcessor?->name ?? 'Pending' }}</p>
+                        <p class="text-slate-500">Warehouse management assigns pickup. Delivery agents can complete refunds for assigned returns.</p>
                     </div>
                 </div>
             </div>
 
-            @if ($return->status === 'pending')
+            @if ($return->is_active && $return->status === 'pending')
                 <div class="rounded-3xl bg-white p-6 shadow-sm">
                     <form method="POST" action="{{ route('shipping.returns.reject', $return->id) }}">
                         @csrf

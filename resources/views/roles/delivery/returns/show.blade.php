@@ -37,7 +37,7 @@
             <div class="rounded-3xl bg-white p-6 shadow-sm">
                 <h3 class="text-lg font-semibold text-slate-900">Pickup Actions</h3>
                 <div class="mt-4 space-y-3">
-                    @if ($return->status === 'pickup_assigned')
+                    @if ($return->is_active && $return->status === 'pickup_assigned')
                         <form method="POST" action="{{ route('delivery.returns.picked-up', $return->id) }}">
                             @csrf
                             @method('PUT')
@@ -45,7 +45,7 @@
                         </form>
                     @endif
 
-                    @if ($return->status === 'picked_up')
+                    @if ($return->is_active && $return->status === 'picked_up')
                         <form method="POST" action="{{ route('delivery.returns.delivered-to-warehouse', $return->id) }}">
                             @csrf
                             @method('PUT')
@@ -58,8 +58,20 @@
                     <p>Assigned: {{ $return->pickup_assigned_at?->format('d M Y h:i A') ?? 'Pending' }}</p>
                     <p>Picked up: {{ $return->picked_up_at?->format('d M Y h:i A') ?? 'Pending' }}</p>
                     <p>Delivered to warehouse: {{ $return->delivered_to_warehouse_at?->format('d M Y h:i A') ?? 'Pending' }}</p>
-                    <p>Refund: {{ $return->order->payment_status === 'refunded' ? 'Completed' : 'Not applicable yet' }}</p>
+                    <p>Picked up by: {{ $return->pickupAgent?->name ?? 'Pending' }}</p>
+                    <p>Refund: {{ str_replace('_', ' ', $return->refund_status ?? 'pending') }}</p>
+                    <p>Refund processed by: {{ $return->refundProcessor?->name ?? 'Pending' }}</p>
                 </div>
+
+                @if ($return->is_active && $return->refund_status !== 'completed' && $return->order->payment_status === 'paid')
+                    <form method="POST" action="{{ route('delivery.returns.complete-refund', $return->id) }}" class="mt-4">
+                        @csrf
+                        @method('PUT')
+                        <button class="w-full rounded-full bg-slate-900 px-5 py-3 font-semibold text-white">Mark Refund Completed</button>
+                    </form>
+                @elseif (! $return->is_active)
+                    <p class="mt-4 text-sm text-slate-500">This return request is disabled. No more actions are allowed.</p>
+                @endif
             </div>
         </div>
     </div>

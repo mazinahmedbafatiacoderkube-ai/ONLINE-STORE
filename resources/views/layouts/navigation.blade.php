@@ -46,6 +46,80 @@
 
                 @auth
 
+                    <x-dropdown align="right" width="80">
+                        <x-slot name="trigger">
+                            <button type="button" class="relative inline-flex h-11 w-11 items-center justify-center rounded-full border border-gray-300 text-slate-700 transition hover:bg-gray-100">
+                                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022 23.848 23.848 0 0 0 5.454 1.31m5.715 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+                                </svg>
+                                @if (($navUnreadNotificationCount ?? 0) > 0)
+                                    <span class="absolute -right-1 -top-1 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1.5 text-[11px] font-semibold text-white">
+                                        {{ $navUnreadNotificationCount > 9 ? '9+' : $navUnreadNotificationCount }}
+                                    </span>
+                                @endif
+                            </button>
+                        </x-slot>
+
+                        <x-slot name="content">
+                            <div class="w-80">
+                                <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                                    <div>
+                                        <p class="text-sm font-semibold text-slate-900">Notifications</p>
+                                        <p class="text-xs text-slate-500">{{ $navUnreadNotificationCount ?? 0 }} unread</p>
+                                    </div>
+
+                                    @if (($navUnreadNotificationCount ?? 0) > 0)
+                                        <form method="POST" action="{{ route('notifications.mark-all-read') }}">
+                                            @csrf
+                                            <button type="submit" class="text-xs font-semibold text-orange-600 hover:text-orange-700">
+                                                Mark all
+                                            </button>
+                                        </form>
+                                    @endif
+                                </div>
+
+                                <div class="max-h-96 overflow-y-auto">
+                                    @forelse (($navNotifications ?? collect()) as $notification)
+                                        <div class="border-b border-slate-100 px-4 py-3 {{ $notification->is_read ? 'bg-white' : 'bg-orange-50/70' }}">
+                                            <div class="flex items-start justify-between gap-3">
+                                                <div class="min-w-0">
+                                                    <p class="truncate text-sm font-semibold text-slate-900">
+                                                        {{ $notification->title ?: 'Notification' }}
+                                                    </p>
+                                                    <p class="mt-1 text-sm leading-5 text-slate-600">
+                                                        {{ $notification->message }}
+                                                    </p>
+                                                    <p class="mt-2 text-[11px] uppercase tracking-[0.2em] text-slate-400">
+                                                        {{ $notification->created_at->diffForHumans() }}
+                                                    </p>
+                                                </div>
+
+                                                @unless ($notification->is_read)
+                                                    <form method="POST" action="{{ route('notifications.read', $notification) }}">
+                                                        @csrf
+                                                        <button type="submit" class="text-xs font-semibold text-orange-600 hover:text-orange-700">
+                                                            Read
+                                                        </button>
+                                                    </form>
+                                                @endunless
+                                            </div>
+                                        </div>
+                                    @empty
+                                        <div class="px-4 py-6 text-center text-sm text-slate-500">
+                                            No notifications yet.
+                                        </div>
+                                    @endforelse
+                                </div>
+
+                                <div class="border-t border-slate-200 px-4 py-3">
+                                    <a href="{{ route('notifications.index') }}" class="block text-center text-sm font-semibold text-slate-700 hover:text-orange-600">
+                                        View all notifications
+                                    </a>
+                                </div>
+                            </div>
+                        </x-slot>
+                    </x-dropdown>
+
                     @if ($currentUser?->isCustomer())
                         <!-- Cart -->
                         <a href="{{ route('cart.index') }}"
@@ -119,13 +193,19 @@
             </x-responsive-nav-link>
 
             @auth
-                <x-responsive-nav-link :href="route('cart.index')">
-                    {{ __('Cart') }}
+                <x-responsive-nav-link :href="route('notifications.index')">
+                    {{ __('Notifications') }}
                 </x-responsive-nav-link>
 
-                <x-responsive-nav-link :href="route('orders.index')">
-                    {{ __('Orders') }}
-                </x-responsive-nav-link>
+                @if ($currentUser?->isCustomer())
+                    <x-responsive-nav-link :href="route('cart.index')">
+                        {{ __('Cart') }}
+                    </x-responsive-nav-link>
+
+                    <x-responsive-nav-link :href="route('orders.index')">
+                        {{ __('Orders') }}
+                    </x-responsive-nav-link>
+                @endif
             @endauth
 
         </div>

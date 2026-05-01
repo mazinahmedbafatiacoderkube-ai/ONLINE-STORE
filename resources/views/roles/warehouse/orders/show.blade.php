@@ -51,10 +51,23 @@
                                 <button class="w-full rounded-full bg-amber-400 px-5 py-3 font-semibold text-slate-900">Pack Order</button>
                             </form>
                         @endif
+
+                        @if ($order->status === 'packed')
+                            <form method="POST" action="{{ route('warehouse.orders.undo-pack', $order->id) }}">
+                                @csrf
+                                @method('PUT')
+                                <button class="w-full rounded-full border border-slate-300 px-5 py-3 font-semibold text-slate-700">Undo Packing</button>
+                            </form>
+                        @endif
+                    </div>
+
+                    <div class="mt-4 text-sm text-slate-600">
+                        Packed at: {{ $order->packed_at?->format('d M Y h:i A') ?? 'Not packed yet' }}
                     </div>
                 </div>
 
-                <div class="rounded-3xl bg-white p-6 shadow-sm">
+                @if (! in_array($order->status, ['pending', 'confirmed', 'delivered'], true))
+                    <div class="rounded-3xl bg-white p-6 shadow-sm">
                     <h3 class="text-lg font-semibold text-slate-900">Assign Delivery Agent</h3>
                     <p class="mt-2 text-sm text-slate-500">Only agents without another active assigned delivery are listed.</p>
 
@@ -75,7 +88,8 @@
                     <div class="mt-4 text-sm text-slate-600">
                         Current agent: {{ $order->shipment?->deliveryAgent?->name ?? 'Not assigned' }}
                     </div>
-                </div>
+                    </div>
+                @endif
             </div>
         </div>
     </div>

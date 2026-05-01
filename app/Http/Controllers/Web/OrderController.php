@@ -8,6 +8,7 @@ use App\Models\Inventory;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Payment;
+use App\Services\NotificationService;
 use App\Services\ReturnWorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,7 +30,16 @@ class OrderController extends Controller
 
     public function show(int $id): View
     {
-        $order = Order::with(['items.product', 'payment', 'shipment.deliveryAgent', 'shipment.logs.updater', 'returnRequest.assignedDeliveryAgent'])
+        $order = Order::with([
+            'items.product',
+            'payment',
+            'shipment.deliveryAgent',
+            'shipment.logs.updater',
+            'returnRequest.assignedDeliveryAgent',
+            'returnRequest.pickupAgent',
+            'returnRequest.refundProcessor',
+            'returnRequest.chat.messages.sender',
+        ])
             ->where('customer_id', auth()->id())
             ->findOrFail($id);
 
@@ -51,7 +61,7 @@ class OrderController extends Controller
         return view('store.orders.checkout', compact('items', 'total'));
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, NotificationService $notificationService): RedirectResponse
     {
         $validated = $request->validate([
             'shipping_address' => ['required', 'string', 'max:500'],
@@ -65,7 +75,7 @@ class OrderController extends Controller
             return back()->withErrors(['cart' => 'Your cart is empty.']);
         }
 
-        DB::transaction(function () use ($cartItems, $validated) {
+        $order = DB::transaction(function () use ($cartItems, $validated) {
             $order = Order::create([
                 'customer_id' => auth()->id(),
                 'status' => 'pending',
@@ -109,26 +119,16 @@ class OrderController extends Controller
             }
 
             CartItem::where('user_id', auth()->id())->delete();
+
+            return $order;
         });
+
+        $notificationService->notifyOrderPlaced($order);
 
         return redirect()->route('orders.index')->with('status', 'Order placed successfully.');
     }
 
-    public function processPayment(Request $request, int $orderId): RedirectResponse
-    {
-        $order = Order::where('customer_id', auth()->id())->findOrFail($orderId);
-        $payment = $order->payment;
-
-        if (! $payment) {
-            return back()->withErrors(['payment' => 'Payment record not found.']);
-        }
-
-        $payment->markAsPaid();
-
-        return back()->with('status', 'Payment marked as paid.');
-    }
-
-    public function requestReturn(Request $request, int $orderId, ReturnWorkflowService $returnWorkflowService): RedirectResponse
+    public function requestReturn(Request $request, int $orderId, ReturnWorkflowService $returnWorkflowService, NotificationService $notificationService): RedirectResponse
     {
         $validated = $request->validate([
             'reason' => ['required', 'string', 'max:1000'],
@@ -144,7 +144,8 @@ class OrderController extends Controller
             return back()->withErrors(['return' => 'A return request already exists for this order.']);
         }
 
-        $returnWorkflowService->submit($order, $validated['reason']);
+        $return = $returnWorkflowService->submit($order, $validated['reason']);
+        $notificationService->notifyReturnSubmitted($return);
 
         return back()->with('status', 'Return request submitted.');
     }

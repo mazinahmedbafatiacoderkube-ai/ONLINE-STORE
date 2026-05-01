@@ -44,6 +44,14 @@
                                     <button class="rounded-full bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-900">Pack</button>
                                 </form>
                             @endif
+
+                            @if ($order->status === 'packed')
+                                <form method="POST" action="{{ route('warehouse.orders.undo-pack', $order->id) }}">
+                                    @csrf
+                                    @method('PUT')
+                                    <button class="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Undo Pack</button>
+                                </form>
+                            @endif
                         </div>
                     </div>
                 </div>

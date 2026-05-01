@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\ReturnRequest;
 use App\Models\Shipment;
 use App\Models\User;
+use App\Services\NotificationService;
 use App\Services\ReturnWorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -39,11 +40,17 @@ class ShippingController extends Controller
         ]);
     }
 
-    public function markAsShipped(int $orderId): RedirectResponse
+    public function markAsShipped(int $orderId, NotificationService $notificationService): RedirectResponse
     {
         $order = Order::findOrFail($orderId);
+
+        if ($order->status !== 'packed') {
+            return back()->withErrors(['order' => 'Only packed orders can be marked as shipped.']);
+        }
+
         $order->updateStatus('shipped');
         $order->shipment?->updateShipmentStatus('shipped', auth()->id());
+        $notificationService->notifyOrderShipped($order, auth()->id());
 
         return back()->with('status', 'Order marked as shipped.');
     }
@@ -78,7 +85,7 @@ class ShippingController extends Controller
         ]);
     }
 
-    public function assignAgent(Request $request, int $shipmentId): RedirectResponse
+    public function assignAgent(Request $request, int $shipmentId, NotificationService $notificationService): RedirectResponse
     {
         $validated = $request->validate([
             'delivery_agent_id' => ['required', 'exists:users,id'],
@@ -105,6 +112,7 @@ class ShippingController extends Controller
             'shipping_manager_id' => auth()->id(),
         ]);
         $shipment->updateShipmentStatus('assigned', auth()->id());
+        $notificationService->notifyDeliveryAssigned($shipment->order, $shipment, $agent, auth()->id());
 
         return back()->with('status', 'Delivery agent assigned.');
     }
@@ -119,14 +127,14 @@ class ShippingController extends Controller
     public function returns(): View
     {
         return view('roles.shipping.returns.index', [
-            'returns' => ReturnRequest::with(['order.customer', 'handler', 'assignedDeliveryAgent'])->latest()->get(),
+            'returns' => ReturnRequest::with(['order.customer', 'handler', 'assignedDeliveryAgent', 'pickupAgent', 'refundProcessor'])->latest()->get(),
         ]);
     }
 
     public function returnDetails(int $id): View
     {
         return view('roles.shipping.returns.show', [
-            'return' => ReturnRequest::with(['order.customer', 'order.items.product', 'order.payment', 'handler', 'assignedDeliveryAgent'])->findOrFail($id),
+            'return' => ReturnRequest::with(['order.customer', 'order.items.product', 'order.payment', 'handler', 'assignedDeliveryAgent', 'pickupAgent', 'refundProcessor'])->findOrFail($id),
         ]);
     }
 
@@ -137,15 +145,17 @@ class ShippingController extends Controller
         return back()->withErrors(['return' => 'Assign the pickup agent from warehouse returns to continue this request.']);
     }
 
-    public function rejectReturn(int $id, ReturnWorkflowService $returnWorkflowService): RedirectResponse
+    public function rejectReturn(int $id, ReturnWorkflowService $returnWorkflowService, NotificationService $notificationService): RedirectResponse
     {
         $return = ReturnRequest::findOrFail($id);
 
         try {
-            $returnWorkflowService->reject($return, auth()->id());
+            $return = $returnWorkflowService->reject($return, auth()->id());
         } catch (\Throwable $exception) {
             return back()->withErrors(['return' => $exception->getMessage()]);
         }
+
+        $notificationService->notifyReturnRejected($return, auth()->id());
 
         return back()->with('status', 'Return rejected.');
     }

@@ -60,6 +60,10 @@ class Shipment extends Model
 
     public function updateShipmentStatus(string $status, int $userId): void
     {
+        if ($this->status === 'delivered' && $status !== 'delivered') {
+            throw new \RuntimeException('Delivered shipments are final and cannot be modified.');
+        }
+
         $this->status = $status;
 
         if ($status === 'assigned' && ! $this->assigned_at) {

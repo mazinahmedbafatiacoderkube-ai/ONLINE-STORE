@@ -135,7 +135,7 @@ class OrderController extends Controller
     public function updateStatus(Request $request, int $id): JsonResponse
     {
         $validated = $request->validate([
-            'status' => ['required', 'in:pending,confirmed,packed,shipped,out_for_delivery,delivered,returned,failed'],
+            'status' => ['required', 'in:pending,confirmed,packed,shipped,out_for_delivery,delivered,failed'],
         ]);
 
         $order = Order::with(['items', 'shipment'])->findOrFail($id);
@@ -150,8 +150,12 @@ class OrderController extends Controller
             return response()->json(['error' => 'Shipping manager can only mark orders as shipped'], 403);
         }
 
-        $oldStatus = $order->status;
-        $order->updateStatus($status);
+        try {
+            $oldStatus = $order->status;
+            $order->updateStatus($status);
+        } catch (\Throwable $exception) {
+            return response()->json(['error' => $exception->getMessage()], 422);
+        }
 
         if ($oldStatus === 'pending' && $status === 'confirmed') {
             foreach ($order->items as $item) {
@@ -166,6 +170,10 @@ class OrderController extends Controller
                 'status' => 'packed',
                 'tracking_number' => 'TRK'.Str::upper(Str::random(10)),
             ]);
+        }
+
+        if ($status === 'packed') {
+            $order->update(['packed_at' => now()]);
         }
 
         return response()->json($order->fresh(['items.product', 'shipment']));

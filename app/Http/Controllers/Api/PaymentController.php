@@ -26,16 +26,16 @@ class PaymentController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        if (! $request->user()->isAdmin()) {
+            return response()->json(['error' => 'Only the owner/admin can manage payment state.'], 403);
+        }
+
         $validated = $request->validate([
             'order_id' => ['required', 'exists:oms_orders,id'],
             'payment_method' => ['required', 'in:cod,card,upi'],
         ]);
 
         $order = Order::findOrFail($validated['order_id']);
-
-        if ($order->customer_id !== $request->user()->id) {
-            return response()->json(['error' => 'Unauthorized'], 403);
-        }
 
         $payment = Payment::updateOrCreate(
             ['order_id' => $order->id],

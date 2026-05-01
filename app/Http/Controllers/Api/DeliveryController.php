@@ -29,14 +29,18 @@ class DeliveryController extends Controller
             ->where('delivery_agent_id', $request->user()->id)
             ->firstOrFail();
 
-        $shipment->updateShipmentStatus($validated['status'], $request->user()->id);
+        try {
+            $shipment->updateShipmentStatus($validated['status'], $request->user()->id);
 
-        if ($validated['status'] === 'delivered') {
-            $shipment->order->updateStatus('delivered');
-        } elseif ($validated['status'] === 'out_for_delivery') {
-            $shipment->order->updateStatus('out_for_delivery');
-        } elseif ($validated['status'] === 'failed') {
-            $shipment->order->updateStatus('failed');
+            if ($validated['status'] === 'delivered') {
+                $shipment->order->updateStatus('delivered');
+            } elseif ($validated['status'] === 'out_for_delivery') {
+                $shipment->order->updateStatus('out_for_delivery');
+            } elseif ($validated['status'] === 'failed') {
+                $shipment->order->updateStatus('failed');
+            }
+        } catch (\Throwable $exception) {
+            return response()->json(['error' => $exception->getMessage()], 422);
         }
 
         return response()->json($shipment->fresh(['order', 'logs']));

@@ -22,10 +22,12 @@ class Order extends Model
         'shipping_address',
         'phone',
         'payment_status',
+        'packed_at',
     ];
 
     protected $casts = [
         'total_amount' => 'decimal:2',
+        'packed_at' => 'datetime',
     ];
 
     public function customer(): BelongsTo
@@ -55,6 +57,10 @@ class Order extends Model
 
     public function updateStatus(string $status): void
     {
+        if ($this->status === 'delivered' && $status !== 'delivered') {
+            throw new \RuntimeException('Delivered orders are final and cannot be modified.');
+        }
+
         $this->status = $status;
         $this->save();
     }

@@ -16,7 +16,7 @@ class ReturnController extends Controller
     {
         $user = $request->user();
 
-        $query = ReturnRequest::with(['order.items.product', 'order.customer', 'order.payment', 'handler', 'assignedDeliveryAgent'])
+        $query = ReturnRequest::with(['order.items.product', 'order.customer', 'order.payment', 'handler', 'assignedDeliveryAgent', 'pickupAgent', 'refundProcessor', 'chat.messages.sender'])
             ->latest();
 
         if ($user->role === 'user') {
@@ -30,7 +30,7 @@ class ReturnController extends Controller
 
     public function show(Request $request, int $id): JsonResponse
     {
-        $return = ReturnRequest::with(['order.items.product', 'order.customer', 'order.payment', 'handler', 'assignedDeliveryAgent'])->findOrFail($id);
+        $return = ReturnRequest::with(['order.items.product', 'order.customer', 'order.payment', 'handler', 'assignedDeliveryAgent', 'pickupAgent', 'refundProcessor', 'chat.messages.sender'])->findOrFail($id);
         $user = $request->user();
 
         if ($user->role === 'user' && $return->order->customer_id !== $user->id) {
@@ -92,7 +92,7 @@ class ReturnController extends Controller
     public function updateStatus(Request $request, int $id, ReturnWorkflowService $returnWorkflowService): JsonResponse
     {
         $validated = $request->validate([
-            'status' => ['required', 'in:rejected,picked_up,delivered_to_warehouse'],
+            'status' => ['required', 'in:rejected,picked_up,delivered_to_warehouse,refund_completed'],
         ]);
 
         $return = ReturnRequest::with(['order.items', 'order.payment'])->findOrFail($id);
@@ -102,7 +102,7 @@ class ReturnController extends Controller
             return response()->json(['error' => 'Only warehouse, shipping, or admin users can reject returns'], 403);
         }
 
-        if (in_array($validated['status'], ['picked_up', 'delivered_to_warehouse'], true) && $return->assigned_delivery_agent_id !== $user->id) {
+        if (in_array($validated['status'], ['picked_up', 'delivered_to_warehouse', 'refund_completed'], true) && $return->assigned_delivery_agent_id !== $user->id) {
             return response()->json(['error' => 'Only the assigned delivery agent can update this return'], 403);
         }
 
@@ -111,6 +111,7 @@ class ReturnController extends Controller
                 'rejected' => $returnWorkflowService->reject($return, $user->id),
                 'picked_up' => $returnWorkflowService->markPickedUp($return, $user->id),
                 'delivered_to_warehouse' => $returnWorkflowService->markDeliveredToWarehouse($return, $user->id),
+                'refund_completed' => $returnWorkflowService->completeRefund($return, $user->id),
             };
         } catch (\Throwable $exception) {
             return response()->json(['error' => $exception->getMessage()], 422);

@@ -10,11 +10,11 @@ use App\Models\Product;
 use App\Models\ReturnRequest;
 use App\Models\Shipment;
 use App\Models\User;
+use App\Services\NotificationService;
 use App\Services\ReturnWorkflowService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -75,8 +75,9 @@ class WarehouseController extends Controller
 
         try {
             $imageUrl = $request->hasFile('image')
-                ? Storage::disk('public')->url($request->file('image')->store('categories', 'public'))
+                ? $request->file('image')->getClientOriginalName()
                 : null;
+
 
             Category::create([
                 'name' => $validated['name'],
@@ -110,7 +111,7 @@ class WarehouseController extends Controller
 
             if ($request->hasFile('image')) {
                 $this->deleteStoredCategoryImage($category->image_url);
-                $imageUrl = Storage::disk('public')->url($request->file('image')->store('categories', 'public'));
+                $imageUrl = $request->file('image')->getClientOriginalName();
             }
 
             $category->update([
@@ -164,16 +165,16 @@ class WarehouseController extends Controller
         ]);
 
         try {
-            $uploadedImage = $request->file('image');
+            $imageUrl = $request->hasFile('image')
+                ? $request->file('image')->getClientOriginalName()
+                : null;
 
-            DB::transaction(function () use ($validated, $uploadedImage): void {
+            DB::transaction(function () use ($validated, $imageUrl): void {
                 $categoryId = $this->resolveCategoryId(
                     $validated['category_id'] ?? null,
                     $validated['category_name'] ?? null,
                     $validated['category_description'] ?? null
                 );
-
-                $imageUrl = $uploadedImage ? $this->storeProductImage($uploadedImage) : null;
 
                 $product = Product::create([
                     'name' => $validated['name'],
@@ -199,7 +200,7 @@ class WarehouseController extends Controller
         } catch (Throwable $exception) {
             return back()
                 ->withInput()
-                ->withErrors(['form' => 'Unable to add product. '.$this->formatExceptionMessage($exception)]);
+                ->withErrors(['form' => 'Unable to add product. ' . $this->formatExceptionMessage($exception)]);
         }
     }
 
@@ -236,7 +237,7 @@ class WarehouseController extends Controller
             $imageUrl = $product->image_url;
 
             if ($request->hasFile('image')) {
-                $imageUrl = $this->replaceProductImage($product->image_url, $request->file('image'));
+                $imageUrl = $request->file('image')->getClientOriginalName();
             }
 
             $product->update([
@@ -252,7 +253,7 @@ class WarehouseController extends Controller
         } catch (Throwable $exception) {
             return back()
                 ->withInput()
-                ->withErrors(['form' => 'Unable to update product. '.$this->formatExceptionMessage($exception)]);
+                ->withErrors(['form' => 'Unable to update product. ' . $this->formatExceptionMessage($exception)]);
         }
     }
 
@@ -278,7 +279,7 @@ class WarehouseController extends Controller
     {
         Product::findOrFail($productId);
 
-        return redirect()->to(route('warehouse.inventory', ['product' => $productId]).'#product-'.$productId);
+        return redirect()->to(route('warehouse.inventory', ['product' => $productId]) . '#product-' . $productId);
     }
 
     public function updateInventory(Request $request, int $productId): RedirectResponse
@@ -334,13 +335,13 @@ class WarehouseController extends Controller
         return view('roles.warehouse.orders.index', [
             'title' => 'Confirmed Orders',
             'orders' => Order::with(['customer', 'shipment.deliveryAgent'])
-                ->whereIn('status', ['confirmed', 'assigned', 'out_for_delivery'])
+                ->whereIn('status', ['confirmed', 'packed', 'assigned', 'out_for_delivery'])
                 ->latest()
                 ->get(),
         ]);
     }
 
-    public function confirmOrder(int $orderId): RedirectResponse
+    public function confirmOrder(int $orderId, NotificationService $notificationService): RedirectResponse
     {
         $order = Order::with('items')->findOrFail($orderId);
 
@@ -355,10 +356,12 @@ class WarehouseController extends Controller
             $inventory->confirmStockReduction($item->quantity);
         }
 
+        $notificationService->notifyOrderConfirmed($order, auth()->id());
+
         return back()->with('status', 'Order confirmed.');
     }
 
-    public function packOrder(int $orderId): RedirectResponse
+    public function packOrder(int $orderId, NotificationService $notificationService): RedirectResponse
     {
         $order = Order::with('shipment')->findOrFail($orderId);
 
@@ -369,17 +372,48 @@ class WarehouseController extends Controller
         $shipment = $order->shipment ?: Shipment::create([
             'order_id' => $order->id,
             'status' => 'packed',
-            'tracking_number' => 'TRK'.Str::upper(Str::random(10)),
+            'tracking_number' => 'TRK' . Str::upper(Str::random(10)),
         ]);
 
         if ($shipment->status !== 'packed') {
             $shipment->update(['status' => 'packed']);
         }
 
+        $order->update([
+            'status' => 'packed',
+            'packed_at' => now(),
+        ]);
+
+        $notificationService->notifyOrderPacked($order, auth()->id());
+
         return back()->with('status', 'Order packed and ready for delivery assignment.');
     }
 
-    public function assignDeliveryAgent(Request $request, int $orderId): RedirectResponse
+    public function undoPackOrder(int $orderId): RedirectResponse
+    {
+        $order = Order::with('shipment')->findOrFail($orderId);
+
+        if ($order->status !== 'packed') {
+            return back()->withErrors(['order' => 'Only packed orders can be unpacked.']);
+        }
+
+        if ($order->shipment && in_array($order->shipment->status, ['assigned', 'shipped', 'out_for_delivery', 'delivered'], true)) {
+            return back()->withErrors(['order' => 'Packed orders with shipment activity cannot be unpacked.']);
+        }
+
+        $order->update([
+            'status' => 'confirmed',
+            'packed_at' => null,
+        ]);
+
+        if ($order->shipment && $order->shipment->status === 'packed') {
+            $order->shipment->delete();
+        }
+
+        return back()->with('status', 'Packing has been undone.');
+    }
+
+    public function assignDeliveryAgent(Request $request, int $orderId, NotificationService $notificationService): RedirectResponse
     {
         $validated = $request->validate([
             'delivery_agent_id' => ['required', 'exists:users,id'],
@@ -390,17 +424,21 @@ class WarehouseController extends Controller
 
         $isBusy = $agent->shipmentsAsAgent()
             ->whereIn('status', ['assigned', 'out_for_delivery'])
-            ->when($order->shipment, fn ($query) => $query->where('id', '!=', $order->shipment->id))
+            ->when($order->shipment, fn($query) => $query->where('id', '!=', $order->shipment->id))
             ->exists();
 
         if ($isBusy) {
             return back()->withErrors(['delivery_agent_id' => 'That delivery agent is already handling another active delivery.']);
         }
 
+        if ($order->status === 'delivered') {
+            return back()->withErrors(['order' => 'Delivered orders are final and cannot be reassigned.']);
+        }
+
         $shipment = $order->shipment ?: Shipment::create([
             'order_id' => $order->id,
             'status' => 'packed',
-            'tracking_number' => 'TRK'.Str::upper(Str::random(10)),
+            'tracking_number' => 'TRK' . Str::upper(Str::random(10)),
         ]);
 
         $shipment->update([
@@ -410,6 +448,7 @@ class WarehouseController extends Controller
         $shipment->updateShipmentStatus('assigned', auth()->id());
 
         $order->updateStatus('assigned');
+        $notificationService->notifyDeliveryAssigned($order, $shipment, $agent, auth()->id());
 
         return back()->with('status', 'Delivery agent assigned successfully.');
     }
@@ -427,7 +466,7 @@ class WarehouseController extends Controller
     public function returns(): View
     {
         return view('roles.warehouse.returns.index', [
-            'returns' => ReturnRequest::with(['order.customer', 'assignedDeliveryAgent', 'handler'])
+            'returns' => ReturnRequest::with(['order.customer', 'assignedDeliveryAgent', 'pickupAgent', 'refundProcessor', 'handler'])
                 ->latest()
                 ->get(),
         ]);
@@ -435,7 +474,16 @@ class WarehouseController extends Controller
 
     public function returnDetails(int $id): View
     {
-        $return = ReturnRequest::with(['order.customer', 'order.items.product', 'assignedDeliveryAgent', 'handler'])->findOrFail($id);
+        $return = ReturnRequest::with([
+            'order.customer',
+            'order.items.product',
+            'order.payment',
+            'assignedDeliveryAgent',
+            'pickupAgent',
+            'refundProcessor',
+            'handler',
+            'chat.messages.sender',
+        ])->findOrFail($id);
 
         return view('roles.warehouse.returns.show', [
             'return' => $return,
@@ -443,7 +491,7 @@ class WarehouseController extends Controller
         ]);
     }
 
-    public function assignReturnAgent(Request $request, int $id, ReturnWorkflowService $returnWorkflowService): RedirectResponse
+    public function assignReturnAgent(Request $request, int $id, ReturnWorkflowService $returnWorkflowService, NotificationService $notificationService): RedirectResponse
     {
         $validated = $request->validate([
             'delivery_agent_id' => ['required', 'exists:users,id'],
@@ -453,25 +501,41 @@ class WarehouseController extends Controller
         $agent = User::where('role', 'delivery_agent')->findOrFail($validated['delivery_agent_id']);
 
         try {
-            $returnWorkflowService->assignAgent($return, $agent, auth()->id());
+            $return = $returnWorkflowService->assignAgent($return, $agent, auth()->id());
         } catch (Throwable $exception) {
             return back()->withErrors(['delivery_agent_id' => $exception->getMessage()]);
         }
 
+        $notificationService->notifyReturnAssigned($return, $agent, auth()->id());
+
         return back()->with('status', 'Return pickup agent assigned successfully.');
     }
 
-    public function rejectReturn(int $id, ReturnWorkflowService $returnWorkflowService): RedirectResponse
+    public function rejectReturn(int $id, ReturnWorkflowService $returnWorkflowService, NotificationService $notificationService): RedirectResponse
     {
         $return = ReturnRequest::findOrFail($id);
 
         try {
-            $returnWorkflowService->reject($return, auth()->id());
+            $return = $returnWorkflowService->reject($return, auth()->id());
         } catch (Throwable $exception) {
             return back()->withErrors(['return' => $exception->getMessage()]);
         }
 
+        $notificationService->notifyReturnRejected($return, auth()->id());
+
         return back()->with('status', 'Return request rejected.');
+    }
+
+    public function toggleReturnActive(Request $request, int $id, ReturnWorkflowService $returnWorkflowService): RedirectResponse
+    {
+        $validated = $request->validate([
+            'is_active' => ['required', 'boolean'],
+        ]);
+
+        $return = ReturnRequest::findOrFail($id);
+        $returnWorkflowService->setActiveState($return, (bool) $validated['is_active'], auth()->id());
+
+        return back()->with('status', $validated['is_active'] ? 'Return request enabled.' : 'Return request disabled.');
     }
 
     private function availableDeliveryAgents(?int $currentAgentId = null): Collection
@@ -498,7 +562,7 @@ class WarehouseController extends Controller
             return (int) $categoryId;
         }
 
-        if (! $categoryName) {
+        if (!$categoryName) {
             return null;
         }
 
@@ -541,23 +605,9 @@ class WarehouseController extends Controller
         return $exception->getMessage() ?: 'Please check your data and try again.';
     }
 
-    private function storeProductImage(UploadedFile $image): string
-    {
-        $path = $image->store('products', 'public');
-
-        return Storage::disk('public')->url($path);
-    }
-
-    private function replaceProductImage(?string $existingImageUrl, UploadedFile $image): string
-    {
-        $this->deleteStoredProductImage($existingImageUrl);
-
-        return $this->storeProductImage($image);
-    }
-
     private function deleteStoredProductImage(?string $imageUrl): void
     {
-        if (! $imageUrl || ! str_contains($imageUrl, '/storage/products/')) {
+        if (!$imageUrl || !str_contains($imageUrl, '/storage/products/')) {
             return;
         }
 
@@ -570,7 +620,7 @@ class WarehouseController extends Controller
 
     private function deleteStoredCategoryImage(?string $imageUrl): void
     {
-        if (! $imageUrl || ! str_contains($imageUrl, '/storage/categories/')) {
+        if (!$imageUrl || !str_contains($imageUrl, '/storage/categories/')) {
             return;
         }
 

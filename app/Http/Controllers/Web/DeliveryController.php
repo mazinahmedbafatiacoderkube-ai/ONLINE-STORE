@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\ReturnRequest;
 use App\Models\Shipment;
+use App\Services\NotificationService;
 use App\Services\ReturnWorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
@@ -54,7 +55,7 @@ class DeliveryController extends Controller
         ]);
     }
 
-    public function markOutForDelivery(int $shipmentId): RedirectResponse
+    public function markOutForDelivery(int $shipmentId, NotificationService $notificationService): RedirectResponse
     {
         $shipment = Shipment::where('delivery_agent_id', auth()->id())->findOrFail($shipmentId);
 
@@ -64,11 +65,12 @@ class DeliveryController extends Controller
 
         $shipment->updateShipmentStatus('out_for_delivery', auth()->id());
         $shipment->order->updateStatus('out_for_delivery');
+        $notificationService->notifyOutForDelivery($shipment->order, auth()->id());
 
         return back()->with('status', 'Shipment marked out for delivery.');
     }
 
-    public function markDelivered(int $shipmentId): RedirectResponse
+    public function markDelivered(int $shipmentId, NotificationService $notificationService): RedirectResponse
     {
         $shipment = Shipment::where('delivery_agent_id', auth()->id())->findOrFail($shipmentId);
 
@@ -78,11 +80,12 @@ class DeliveryController extends Controller
 
         $shipment->updateShipmentStatus('delivered', auth()->id());
         $shipment->order->updateStatus('delivered');
+        $notificationService->notifyDelivered($shipment->order, auth()->id());
 
         return back()->with('status', 'Shipment marked delivered.');
     }
 
-    public function markFailed(int $shipmentId): RedirectResponse
+    public function markFailed(int $shipmentId, NotificationService $notificationService): RedirectResponse
     {
         $shipment = Shipment::where('delivery_agent_id', auth()->id())->findOrFail($shipmentId);
 
@@ -92,6 +95,7 @@ class DeliveryController extends Controller
 
         $shipment->updateShipmentStatus('failed', auth()->id());
         $shipment->order->updateStatus('failed');
+        $notificationService->notifyDeliveryFailed($shipment->order, auth()->id());
 
         return back()->with('status', 'Delivery marked failed.');
     }
@@ -106,7 +110,7 @@ class DeliveryController extends Controller
     public function returns(): View
     {
         return view('roles.delivery.returns.index', [
-            'returns' => ReturnRequest::with(['order.customer', 'assignedDeliveryAgent'])
+            'returns' => ReturnRequest::with(['order.customer', 'assignedDeliveryAgent', 'pickupAgent', 'refundProcessor'])
                 ->where('assigned_delivery_agent_id', auth()->id())
                 ->latest()
                 ->get(),
@@ -116,35 +120,54 @@ class DeliveryController extends Controller
     public function returnDetails(int $id): View
     {
         return view('roles.delivery.returns.show', [
-            'return' => ReturnRequest::with(['order.customer', 'order.items.product', 'order.payment', 'assignedDeliveryAgent'])
+            'return' => ReturnRequest::with(['order.customer', 'order.items.product', 'order.payment', 'assignedDeliveryAgent', 'pickupAgent', 'refundProcessor'])
                 ->where('assigned_delivery_agent_id', auth()->id())
                 ->findOrFail($id),
         ]);
     }
 
-    public function markReturnPickedUp(int $id, ReturnWorkflowService $returnWorkflowService): RedirectResponse
+    public function markReturnPickedUp(int $id, ReturnWorkflowService $returnWorkflowService, NotificationService $notificationService): RedirectResponse
     {
         $return = ReturnRequest::where('assigned_delivery_agent_id', auth()->id())->findOrFail($id);
 
         try {
-            $returnWorkflowService->markPickedUp($return, auth()->id());
+            $return = $returnWorkflowService->markPickedUp($return, auth()->id());
         } catch (\Throwable $exception) {
             return back()->withErrors(['return' => $exception->getMessage()]);
         }
+
+        $notificationService->notifyReturnPickedUp($return, auth()->id());
 
         return back()->with('status', 'Return marked as picked up.');
     }
 
-    public function markReturnDeliveredToWarehouse(int $id, ReturnWorkflowService $returnWorkflowService): RedirectResponse
+    public function markReturnDeliveredToWarehouse(int $id, ReturnWorkflowService $returnWorkflowService, NotificationService $notificationService): RedirectResponse
     {
         $return = ReturnRequest::where('assigned_delivery_agent_id', auth()->id())->findOrFail($id);
 
         try {
-            $returnWorkflowService->markDeliveredToWarehouse($return, auth()->id());
+            $return = $returnWorkflowService->markDeliveredToWarehouse($return, auth()->id());
         } catch (\Throwable $exception) {
             return back()->withErrors(['return' => $exception->getMessage()]);
         }
 
-        return back()->with('status', 'Return delivered to the warehouse and refund processed.');
+        $notificationService->notifyReturnDeliveredToWarehouse($return, auth()->id());
+
+        return back()->with('status', 'Return delivered to the warehouse.');
+    }
+
+    public function completeRefund(int $id, ReturnWorkflowService $returnWorkflowService, NotificationService $notificationService): RedirectResponse
+    {
+        $return = ReturnRequest::where('assigned_delivery_agent_id', auth()->id())->findOrFail($id);
+
+        try {
+            $return = $returnWorkflowService->completeRefund($return, auth()->id());
+        } catch (\Throwable $exception) {
+            return back()->withErrors(['return' => $exception->getMessage()]);
+        }
+
+        $notificationService->notifyReturnCompleted($return, auth()->id());
+
+        return back()->with('status', 'Refund marked as completed.');
     }
 }
